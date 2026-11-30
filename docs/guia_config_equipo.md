@@ -9,13 +9,13 @@ cd Sistema-Expedientes-Pediatricos-Web
 
 Trabaja en tu rama y revisa `git status` antes de preparar un commit.
 
-Sigue [Ejecutar con Docker](../README.md#ejecutar-con-docker) para configurar `.env.local` y levantar la aplicación junto con PostgreSQL. Mantén las credenciales fuera de Git. Cada equipo puede usar sus propias claves y su propio volumen de datos.
+Sigue [Ejecutar con Docker](../README.md#ejecutar-con-docker) para configurar `.env.local` y levantar la aplicación conectada a Oracle. Mantén las credenciales fuera de Git. Cada equipo puede usar sus propias credenciales y su propio esquema Oracle.
 
 Para revisar el arranque y la conexión, usa estos comandos.
 
 ```powershell
 docker compose --env-file .env.local ps
-docker compose --env-file .env.local logs app db
+docker compose --env-file .env.local logs app
 Invoke-RestMethod http://localhost:3000/api/test-db
 ```
 

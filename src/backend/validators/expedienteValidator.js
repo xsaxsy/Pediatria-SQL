@@ -55,7 +55,7 @@ export function validarFiltros(query = {}, rol = "Alumno") {
 
 export function validarVersion(body) {
     if (!body || typeof body !== "object" || Array.isArray(body) ||
-        typeof body.version !== "string" || !/^\d{1,10}$/.test(body.version)) {
+        typeof body.version !== "string" || !/^\d{1,20}$/.test(body.version)) {
         invalido("Recarga la valoración antes de realizar cambios.");
     }
     return body.version;
@@ -78,7 +78,7 @@ export function validarEdicion(body, actual) {
         if (!pregunta || vistas.has(respuesta.id_pregunta)) invalido("Pregunta ajena o repetida.");
         vistas.add(respuesta.id_pregunta);
         if (!Array.isArray(respuesta.valores) || respuesta.valores.length > 200 ||
-            respuesta.valores.some((valor) => typeof valor !== "string" || valor.length > 10000)) {
+            respuesta.valores.some((valor) => typeof valor !== "string" || Buffer.byteLength(valor) > 4000)) {
             invalido("Valor de respuesta inválido.");
         }
         if (pregunta.tipo !== "multiple" && respuesta.valores.length > 1) invalido("Esta pregunta admite una sola respuesta.");

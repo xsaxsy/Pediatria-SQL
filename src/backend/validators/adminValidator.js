@@ -16,7 +16,7 @@ export function validarEstadoAdmin(body) {
 }
 export function validarDatosAdmin(body, recurso, editar) {
     if (!body || typeof body !== "object" || Array.isArray(body)) fallo("Datos inválidos.");
-    const datos = { nombre: texto(body.nombre, "Nombre", recurso === "alumnos" ? 150 : 100) };
+    const datos = { nombre: texto(body.nombre, "Nombre", recurso === "grupos" ? 100 : 150) };
     if (typeof body.activo !== "boolean") fallo("Indica si el registro está activo.");
     datos.activo = body.activo;
     if (editar) {
@@ -30,7 +30,9 @@ export function validarDatosAdmin(body, recurso, editar) {
     else {
         datos.correo = texto(body.correo, "Correo", 254).toLowerCase();
         if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(datos.correo)) fallo("Escribe un correo válido.");
-        datos.id_grupo = body.id_grupo === null ? null : validarIdAdmin(body.id_grupo);
+        if (recurso === "alumnos") {
+            datos.id_grupo = body.id_grupo === null ? null : validarIdAdmin(body.id_grupo);
+        }
         if (!editar) {
             if (typeof body.password !== "string" || body.password.length < 10 || new TextEncoder().encode(body.password).length > 72) fallo("La contraseña debe tener al menos 10 caracteres y no superar 72 bytes.");
             datos.password = body.password;

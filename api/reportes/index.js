@@ -1,10 +1,16 @@
 import { autorizarRoles } from "../../src/backend/validators/authMiddleware.js";
 import { obtenerActorExpedientes } from "../../src/backend/validators/alumnoSesionValidator.js";
-import { validarFiltros } from "../../src/backend/validators/expedienteValidator.js";
-import { listarExpedientes } from "../../src/backend/repositories/expedienteRepository.js";
-import { generarExcelValoraciones } from "../../src/backend/services/reporteService.js";
+import { validarFiltros, validarId } from "../../src/backend/validators/expedienteValidator.js";
+import { consultarValoracion, listarExpedientes } from "../../src/backend/repositories/expedienteRepository.js";
+import { generarExcelDetalle, generarExcelValoraciones } from "../../src/backend/services/reporteService.js";
 
 const MAXIMO_REGISTROS = 10000;
+
+function enviarExcel(res, archivo, nombre) {
+    res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    res.setHeader("Content-Disposition", `attachment; filename="${nombre}"`);
+    return res.status(200).send(Buffer.from(archivo));
+}
 
 export default async function handler(req, res) {
     res.setHeader("Cache-Control", "private, no-store");
@@ -29,7 +35,13 @@ export default async function handler(req, res) {
 
         const actor = obtenerActorExpedientes(sesion);
 
-        
+        if (req.query?.id !== undefined) {
+            const id = validarId(req.query.id);
+            const detalle = await consultarValoracion(actor.id, id, undefined, actor.rol);
+            if (!detalle) return res.status(404).json({ success: false, message: "Valoración no encontrada." });
+            return enviarExcel(res, await generarExcelDetalle(detalle), `valoracion-${id}.xlsx`);
+        }
+
         const filtros = validarFiltros(
             {
                 ...req.query,
@@ -71,17 +83,7 @@ export default async function handler(req, res) {
             datos.registros
         );
 
-        res.setHeader(
-            "Content-Type",
-            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-        );
-
-        res.setHeader(
-            "Content-Disposition",
-            'attachment; filename="reporte-valoraciones.xlsx"'
-        );
-
-        return res.status(200).send(Buffer.from(archivo));
+        return enviarExcel(res, archivo, "reporte-valoraciones.xlsx");
     } catch (error) {
         if ([400, 401, 403].includes(error.status)) {
             return res.status(error.status).json({

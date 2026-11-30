@@ -13,7 +13,7 @@ export async function buscarUsuarioPorCorreo(correo) {
         INNER JOIN rol r
             ON r.id_rol = u.id_rol
         WHERE u.correo = ${correo}
-        LIMIT 1
+        AND ROWNUM = 1
     `;
 
     return resultado[0] ?? null;

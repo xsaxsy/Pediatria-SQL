@@ -116,10 +116,10 @@ test("SQL docente verifica el rol vigente del actor también en edición y elimi
     await consultarValoracion(9, 12, sql, "Docente");
     await modificarValoracion(9, 12, validarEdicion(edicionValida(), actualEditable), sql, "Docente");
     await eliminarValoracion(9, 13, "123", sql, "Docente");
-    for (const consulta of consultas) {
+    for (const consulta of consultas.filter(({ texto }) => /FROM valoracion|UPDATE valoracion/.test(texto))) {
         assert.match(consulta.texto, /u\.id_usuario = \?/);
         assert.match(consulta.texto, /r\.nombre = \? AND r\.nombre IN \('Alumno', 'Docente'\)/);
-        assert.match(consulta.texto, /u\.activo = TRUE/);
+        assert.match(consulta.texto, /u\.activo = 1/);
         assert.match(consulta.texto, /\? = 'Docente' OR v\.id_usuario = \?/);
         assert.ok(consulta.values.includes(9));
         assert.ok(consulta.values.includes("Docente"));
@@ -226,13 +226,12 @@ test("SQL parametrizado mantiene restricciones de autoría y usuario vigente en 
     await consultarValoracion(7, 12, sql);
     for (const consulta of consultas) {
         assert.match(consulta.texto, /v\.id_usuario = \?/);
-        assert.match(consulta.texto, /u\.activo = TRUE/);
+        assert.match(consulta.texto, /u\.activo = 1/);
         assert.match(consulta.texto, /r\.nombre IN \('Alumno', 'Docente'\)/);
         assert.ok(consulta.values.includes(7));
         assert.ok(!consulta.texto.includes(ataque));
     }
     assert.ok(consultas[0].values.includes("%' OR TRUE --\\%\\_%"));
-    assert.match(consultas[1].texto, /rp\.id_valoracion = v\.id_valoracion/);
     assert.ok(consultas[1].values.includes(12));
 });
 
@@ -300,17 +299,17 @@ test("operaciones SQL restringen usuario y versión sin borrar paciente o catál
     };
     await modificarValoracion(7, 12, validarEdicion(edicionValida(), actualEditable), sql);
     await eliminarValoracion(7, 12, "123", sql);
-    for (const query of queries) {
+    for (const query of [queries[0], queries.at(-1)]) {
         assert.match(query.text, /v\.id_usuario = \?/);
-        assert.match(query.text, /v\.xmin::TEXT = \?/);
-        assert.match(query.text, /u\.activo = TRUE/);
+        assert.match(query.text, /TO_CHAR\(v\.version_fila\) = \?/);
+        assert.match(query.text, /u\.activo = 1/);
         assert.ok(query.values.includes(7));
         assert.ok(query.values.includes("123"));
         assert.doesNotMatch(query.text, /DELETE FROM (paciente|tutor|pregunta|opcion_respuesta)\b/);
     }
-    assert.match(queries[0].text, /DELETE FROM respuesta_valor rp USING autorizada/);
-    assert.match(queries[0].text, /DELETE FROM respuesta_opcion rp USING autorizada/);
-    assert.match(queries[1].text, /DELETE FROM valoracion v/);
+    assert.match(queries[1].text, /DELETE FROM respuesta_valor WHERE id_valoracion = \?/);
+    assert.match(queries[2].text, /DELETE FROM respuesta_opcion WHERE id_valoracion = \?/);
+    assert.match(queries.at(-1).text, /DELETE FROM valoracion v/);
 });
 
 test("controlador bloquea mutaciones de origen ajeno y cuerpo sin JSON", async () => {
@@ -449,7 +448,14 @@ test("pantalla consulta resultados, pagina y carga detalle sin interpretar HTML 
                 return detalle ? { success: true, expediente: {
                     nombre, folio: "PRUEBA", fecha_valoracion: "2026-10-28", estado: "completado",
                     fecha_nacimiento: "2026-01-01", sexo: "Femenino", tutores: [],
-                    respuestas: [{ seccion: "Prueba", pregunta: "Frecuencia", valor: "Semanal" }]
+                    respuestas: [
+                        { seccion: "II. Requisitos de autocuidado", pregunta: "Escala de Bristol", id_pregunta: 1, valor: "4" },
+                        { seccion: "II. Requisitos de autocuidado", pregunta: "Datos vesicales", id_pregunta: 2, valor: "Disuria" },
+                        { seccion: "II. Requisitos de autocuidado", pregunta: "Datos vesicales", id_pregunta: 2, valor: "Oliguria" },
+                        { seccion: "II. Requisitos de autocuidado", pregunta: "Peso", id_pregunta: 3, valor: "19.5" },
+                        { seccion: "I. Factores condicionantes básicos", pregunta: "Ocupación", id_pregunta: 4, valor: "Estudiante" },
+                        { seccion: "Prueba", pregunta: "Frecuencia", valor: "Semanal" }
+                    ]
                 } } : { success: true, total: 21, registros: [{
                     id_valoracion: 12, nombre, folio: "PRUEBA", sexo: "Femenino",
                     fecha_nacimiento: "2026-01-01", fecha_valoracion: "2026-10-28", estado: "completado"
@@ -458,6 +464,8 @@ test("pantalla consulta resultados, pagina y carga detalle sin interpretar HTML 
         }
     });
     const codigo = await readFile(new URL("../src/frontend/services/expedientes.js", import.meta.url), "utf8");
+    const cuestionario = await readFile(new URL("../src/frontend/services/dashboard.js", import.meta.url), "utf8");
+    vm.runInContext(cuestionario.slice(cuestionario.indexOf("const listasValoracion"), cuestionario.indexOf("function sincronizarAlimentacionLactante")), context);
     vm.runInContext(codigo, context);
     const terminar = () => new Promise((resolve) => setImmediate(resolve));
     await terminar();
@@ -470,6 +478,15 @@ test("pantalla consulta resultados, pagina y carga detalle sin interpretar HTML 
     await terminar();
     assert.equal(ids["#expediente-detalle"].hidden, false);
     assert.equal(ids["#expediente-detalle"].children[0].textContent, `${nombre} · PRUEBA`);
+    const bloques = ids["#expediente-detalle"].children.filter((item) => item.className?.includes("valuation-group"));
+    assert.deepEqual(bloques.map((item) => item.children[0].textContent), [
+        "I. Factores condicionantes básicos", "II. Requisitos de autocuidado", "Prueba"
+    ]);
+    const eliminacion = bloques[1].children.find((item) => item.children[0]?.textContent?.includes("Eliminación y excrementos"));
+    const preguntas = eliminacion.children[1].children;
+    assert.deepEqual(preguntas.map((item) => item.children.map((parte) => parte.textContent)), [
+        ["Datos vesicales", "Disuria\nOliguria"], ["Escala de Bristol", "Tipo 4: lisa y blanda"]
+    ]);
     ids["#expedientes-siguiente"].events.click();
     await terminar();
     assert.ok(requests.some((url) => url.includes("pagina=2")));
@@ -530,7 +547,9 @@ test("pantalla permite editar y exige confirmación antes de eliminar", async ()
     assert.equal(mutations.length, 1, "cancelar confirmación no debe borrar");
     confirmar = true;
     const botones = ids["#expediente-detalle"].children;
-    await botones.at(-1).children.at(-1).events.click();
+    const accionesDetalle = botones.at(-1).children;
+    assert.equal(accionesDetalle.find((item) => item.textContent === "Descargar detalle en Excel").href, "/api/reportes?id=12");
+    await accionesDetalle.find((item) => item.textContent === "Eliminar valoración").events.click();
     await terminar();
     assert.equal(mutations[1].method, "DELETE");
     assert.deepEqual(mutations[1].body, { version: "123" });

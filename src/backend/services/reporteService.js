@@ -1,5 +1,35 @@
 import ExcelJS from "exceljs";
 
+export async function generarExcelDetalle(detalle) {
+    const libro = new ExcelJS.Workbook();
+    const general = libro.addWorksheet("Valoración");
+    general.columns = [
+        { header: "Dato", width: 28 }, { header: "Valor", width: 52 }
+    ];
+    general.addRows([
+        ["Folio", detalle.folio], ["Paciente", detalle.nombre],
+        ["Nacimiento", detalle.fecha_nacimiento], ["Sexo", detalle.sexo],
+        ["Fecha de valoración", detalle.fecha_valoracion], ["Alumno", detalle.alumno],
+        ["Calificación", detalle.calificacion ?? "Pendiente"], ["Observaciones del docente", detalle.observaciones_supervisor]
+    ]);
+    for (const tutor of detalle.tutores) {
+        general.addRow(["Tutor o informante", [tutor.nombre, tutor.parentesco].filter(Boolean).join(" · ")]);
+    }
+
+    const respuestas = libro.addWorksheet("Respuestas");
+    respuestas.columns = [
+        { header: "Sección", width: 36 }, { header: "Pregunta", width: 45 }, { header: "Respuesta", width: 45 }
+    ];
+    for (const fila of detalle.respuestas) {
+        respuestas.addRow([fila.seccion, fila.pregunta, fila.valor ?? "Sin respuesta"]);
+    }
+    for (const hoja of libro.worksheets) {
+        hoja.getRow(1).font = { bold: true };
+        hoja.views = [{ state: "frozen", ySplit: 1 }];
+    }
+    return libro.xlsx.writeBuffer();
+}
+
 export async function generarExcelValoraciones(registros) {
     const libro = new ExcelJS.Workbook();
     const hoja = libro.addWorksheet("Valoraciones");

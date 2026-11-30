@@ -13,7 +13,7 @@ export default async function handler(req, res) {
     try {
         const resultado = await obtenerSql()`
             SELECT
-                COUNT(*)::INTEGER AS total
+                COUNT(*) AS total
             FROM usuario
         `;
 

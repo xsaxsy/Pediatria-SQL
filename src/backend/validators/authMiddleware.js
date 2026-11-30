@@ -5,7 +5,7 @@ async function consultarCuentaActiva(id) {
     const sql = obtenerSql();
     const [cuenta] = await sql`SELECT u.id_usuario, r.nombre AS rol
         FROM usuario u JOIN rol r USING (id_rol)
-        WHERE u.id_usuario = ${id} AND u.activo = TRUE`;
+        WHERE u.id_usuario = ${id} AND u.activo = 1`;
     return cuenta ?? null;
 }
 

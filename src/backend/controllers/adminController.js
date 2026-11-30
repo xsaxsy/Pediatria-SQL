@@ -18,7 +18,11 @@ export function crearAdminHandler(autorizar = autorizarRoles, repo = repositorio
                 return res.status(403).json({ success: false, message: "Tu cuenta no tiene permisos administrativos activos." });
             }
             const recurso = req.query?.recurso ?? "alumnos";
-            if (!["alumnos", "grupos"].includes(recurso)) throw Object.assign(new Error("Apartado inválido."), { status: 400 });
+            if (!["alumnos", "grupos", "docentes"].includes(recurso)) throw Object.assign(new Error("Apartado inválido."), { status: 400 });
+            if (recurso === "docentes" && req.method !== "POST") {
+                res.setHeader("Allow", "POST");
+                return res.status(405).json({ success: false, message: "Método no permitido." });
+            }
             if (req.method === "GET") {
                 if (recurso === "grupos") return res.status(200).json({ success: true, registros: await repo.listarGruposAdmin() });
                 const q = req.query ?? {};
@@ -33,6 +37,12 @@ export function crearAdminHandler(autorizar = autorizarRoles, repo = repositorio
             if (!req.headers?.["content-type"]?.toLowerCase().startsWith("application/json")) return res.status(415).json({ success: false, message: "Envía los datos en formato JSON." });
             // Bloquea formularios cruzados; fetch usa JSON y la cookie existente SameSite.
             if (req.headers["sec-fetch-site"] === "cross-site" || (req.headers.origin && new URL(req.headers.origin).host !== req.headers.host)) return res.status(403).json({ success: false, message: "Solicitud no permitida." });
+            if (recurso === "docentes") {
+                const datos = validarDatosAdmin(req.body, recurso, false);
+                const filas = await repo.guardarDocenteAdmin(sesion.id_usuario, datos, await bcrypt.hash(datos.password, 12));
+                if (!filas.length) return res.status(409).json({ success: false, message: "El rol Docente o tu cuenta administrativa ya no está disponible." });
+                return res.status(201).json({ success: true, message: "Docente registrado correctamente." });
+            }
             if (req.method === "PATCH") {
                 const id = validarIdAdmin(req.query?.id);
                 const datos = validarEstadoAdmin(req.body);
@@ -48,7 +58,7 @@ export function crearAdminHandler(autorizar = autorizarRoles, repo = repositorio
             if (!filas.length) return res.status(409).json({ success: false, message: "No se pudo guardar: el registro cambió, el grupo no está activo o el rol Alumno no está disponible. Recarga la lista y revisa los datos." });
             return res.status(editar ? 200 : 201).json({ success: true, message: "Cambios guardados correctamente." });
         } catch (error) {
-            const duplicado = error.code === "23505";
+            const duplicado = error.errorNum === 1;
             const status = duplicado ? 409 : error.status ?? (error.code === "DATABASE_NOT_CONFIGURED" ? 503 : 500);
             if (status === 500) console.error("Error en administración:", error.code ?? "Error de servidor");
             return res.status(status).json({ success: false, message: duplicado ? "Ya existe ese correo o ese grupo en el mismo periodo."
