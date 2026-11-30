@@ -46,11 +46,11 @@ El botón Exportar reportes está deshabilitado; no existe aún endpoint de expo
 
 Ambas operaciones exigen Alumno activo con autoría o Docente activo con acceso
 global en SQL. Los administrativos quedan excluidos. La `version`
-proviene de `valoracion.xmin` al consultar y detecta cambios concurrentes. La
-actualización de fecha y sustitución de respuestas se realiza en una sentencia
+proviene de `valoracion.version_fila` al consultar y detecta cambios concurrentes. La
+actualización de fecha y sustitución de respuestas se realiza en una transacción
 atómica; todos los escritores futuros deberán actualizar también la fila de
 valoración para conservar esta garantía. Un conflicto responde 409 y pide recargar.
-No se requiere una migración nueva para estas acciones.
+El script de activación agrega la columna de versión y su trigger.
 
 ## Despliegue con Docker
 
@@ -61,5 +61,5 @@ Sigue la sección Ejecutar con Docker del README. Comprueba los filtros, las fec
 `node --test tests/expedientes.test.js`
 
 Las pruebas usan repositorios y transporte simulados. La ejecución real en
-PostgreSQL y la revisión visual completa del navegador son verificaciones
+Oracle y la revisión visual completa del navegador son verificaciones
 pendientes para el entorno configurado.

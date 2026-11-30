@@ -12,7 +12,7 @@ Este repositorio corresponde a la implementación del sistema.
 - CSS
 - JavaScript
 - Node.js
-- PostgreSQL
+- Oracle Database XE
 - Docker Compose
 - Git / GitHub
 
@@ -24,32 +24,35 @@ Este repositorio corresponde a la implementación del sistema.
 - `docs` — Documentación
 - `tests` — Pruebas
 
-## Migración a tercera forma normal
+## Esquema de Oracle
 
-Docker Compose aplica las migraciones en orden al crear una base vacía. Si la base ya tiene las migraciones 001–007, respalda la base, pausa la aplicación y aplica solo `008_normalizar_respuestas_y_tutores.sql` antes de arrancar esta versión. Ejecuta el archivo completo en una misma sesión de PostgreSQL. La transacción se revierte si encuentra datos históricos ambiguos que requieren revisión.
+Para una instalación nueva, ejecuta [esquema_3fn.sql](database/oracle/esquema_3fn.sql) en el usuario Oracle de la aplicación. Después ejecuta [activar_backend_3fn.sql](database/oracle/activar_backend_3fn.sql) para agregar el control de concurrencia a valoraciones, usuarios y grupos. Si ya creaste las tablas de 3FN, ejecuta únicamente el segundo archivo.
 
-Las respuestas de captura usan `respuesta_valor` y las selecciones usan `respuesta_opcion`. La vista `respuesta_detalle` reúne ambos tipos para la consulta. Los valores de captura conservan la representación con la que se mostraban en el expediente. El parentesco se guarda por relación en `paciente_tutor`.
+Una base nueva inicia sin cuentas. Para iniciar sesión, provisiona los roles `Alumno`, `Docente` y `Administrativo` en `rol` y las cuentas de aplicación en `usuario`, con sus contraseñas en formato bcrypt. La cuenta de Oracle sirve para conectar el backend.
 
 ## Ejecutar con Docker
 
-Crea `.env.local` con valores privados para `POSTGRES_PASSWORD` y `SESSION_SECRET`. Puedes definir `APP_PORT` para usar un puerto distinto de 3000.
+La imagen usa Oracle Instant Client 12.1.0.2 para Linux x86-64 y `node-oracledb` 6.10 en modo Thick, para conectarse a Oracle XE 10g. Descarga el [paquete Basic ZIP de Oracle](https://www.oracle.com/database/technologies/instant-client/linux-x86-64-downloads.html) y guarda `instantclient-basic-linux.x64-12.1.0.2.0.zip` dentro de la carpeta `.oracle-client` en la raíz del proyecto. Puedes crear esa carpeta si aún no existe.
+
+```dotenv
+ORACLE_USER=SEBAS2
+ORACLE_PASSWORD='contraseña de la cuenta Oracle'
+ORACLE_CONNECT_STRING=host.docker.internal:1521/XE
+SESSION_SECRET='clave privada para firmar sesiones'
+```
+
+Si Oracle corre en otro equipo, usa su host, puerto y servicio en `ORACLE_CONNECT_STRING`. Para cambiar el puerto web local, configura `APP_PORT`. La aplicación publica el puerto solo en el equipo local. Para servirla a otros equipos, usa un proxy HTTPS para las cookies de sesión seguras.
 
 ```powershell
 docker compose --env-file .env.local up --build -d
 Invoke-RestMethod http://localhost:3000/api/test-db
 ```
 
-Abre [la aplicación en localhost](http://localhost:3000). PostgreSQL corre en la red interna de Compose y conserva sus datos en el volumen `postgres_data`. Para usar datos existentes, restaura un respaldo compatible y verifica las migraciones aplicadas.
-
-Una base nueva inicia sin cuentas. Para iniciar sesión, carga las cuentas del entorno desde un respaldo o créalas en PostgreSQL con sus roles y contraseñas cifradas.
-
-La aplicación publica su puerto solo en el equipo local. Para servirla a otros equipos, usa un proxy HTTPS para las cookies de sesión seguras.
+Abre [la aplicación en localhost](http://localhost:3000). Las tablas y los datos permanecen en el servidor Oracle al detener el contenedor. La migración de datos históricos requiere una importación separada.
 
 ```powershell
 docker compose --env-file .env.local down
 ```
-
-Oracle queda para una etapa posterior. El esquema y las consultas actuales usan PostgreSQL.
 
 ## Equipo
 

@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import bcrypt from 'bcryptjs';
 import { validarDatosAdmin } from '../src/backend/validators/adminValidator.js';
 import { crearAdminHandler } from '../src/backend/controllers/adminController.js';
-import { cambiarEstadoAdmin } from '../src/backend/repositories/adminRepository.js';
+import { cambiarEstadoAdmin, guardarDocenteAdmin } from '../src/backend/repositories/adminRepository.js';
 import { verificarAutenticacion } from '../src/backend/validators/authMiddleware.js';
 
 const alumno = { nombre: ' Alumna Prueba ', correo: ' ALUMNA@example.com ', id_grupo: 2, activo: true, password: 'Prueba-segura-2026' };
@@ -34,6 +35,33 @@ test('validación limita campos, normaliza correo y protege contraseña inicial'
         assert.throws(() => validarDatosAdmin({ ...alumno, ...cambio }, 'alumnos', false), { status: 400 });
     }
     assert.throws(() => validarDatosAdmin(alumno, 'alumnos', true), { status: 400 });
+});
+test('alta de docentes exige administrador y fija el rol del lado del servidor', async () => {
+    const body = { ...alumno, id_rol: 1 };
+    const req = { ...solicitud(body, { recurso: 'docentes' }), method: 'POST' };
+    const denegado = respuesta();
+    await entorno({ sesion: { id_usuario: 1, rol: 'Docente' } }).handler(req, denegado);
+    assert.equal(denegado.code, 403);
+
+    const handler = crearAdminHandler(async () => ({ id_usuario: 1, rol: 'Administrativo' }), {
+        esAdministradorActivo: async () => true,
+        guardarDocenteAdmin: (actor, datos, hash) => {
+            assert.equal(datos.id_grupo, undefined);
+            assert.equal(datos.id_rol, undefined);
+            assert.equal(datos.correo, 'alumna@example.com');
+            assert.ok(bcrypt.compareSync(body.password, hash));
+            return guardarDocenteAdmin(actor, datos, hash, async (partes, ...valores) => {
+                assert.match(partes.join('?'), /r\.nombre = 'Docente'/);
+                assert.match(partes.join('?'), /a\.activo = 1 AND ar\.nombre = 'Administrativo'/);
+                assert.ok(!valores.includes(body.password));
+                return [{}];
+            });
+        }
+    });
+    const permitido = respuesta();
+    await handler(req, permitido);
+    assert.equal(permitido.code, 201);
+    assert.ok(!JSON.stringify(permitido.body).includes(body.password));
 });
 test('alumno, docente y administrador desactivado no pueden escribir', async () => {
     for (const opciones of [{ sesion: { id_usuario: 1, rol: 'Alumno' } }, { sesion: { id_usuario: 1, rol: 'Docente' } }, { activo: false }]) {
@@ -80,7 +108,7 @@ test('grupos se crean con periodo y errores duplicados no exponen SQL', async ()
     await handler({ method: 'POST', query: { recurso: 'grupos' }, headers: { 'content-type': 'application/json' }, body: { nombre: '4A', periodo: '2026-2', activo: true } }, res);
     assert.equal(res.code, 201);
     const duplicado = crearAdminHandler(async () => ({ id_usuario: 1, rol: 'Administrativo' }), {
-        esAdministradorActivo: async () => true, guardarGrupoAdmin: async () => { throw Object.assign(new Error('SQL secreto'), { code: '23505' }); }
+        esAdministradorActivo: async () => true, guardarGrupoAdmin: async () => { throw Object.assign(new Error('SQL secreto'), { errorNum: 1 }); }
     });
     const r = respuesta(); await duplicado({ method: 'POST', query: { recurso: 'grupos' }, headers: { 'content-type': 'application/json' }, body: { nombre: '4A', periodo: '2026-2', activo: true } }, r);
     assert.equal(r.code, 409); assert.ok(!JSON.stringify(r.body).includes('SQL secreto'));
@@ -136,8 +164,8 @@ test('SQL de baja solo actualiza activo y restringe versión, actor vigente y ro
         const sql = async (partes, ...valores) => { consulta = partes.join('?'); parametros = valores; return []; };
         await cambiarEstadoAdmin(1, recurso, 5, { activo: false, version: '123' }, sql);
         assert.match(consulta, /SET activo = \?\s+WHERE/);
-        assert.match(consulta, /xmin::text = \?/);
-        assert.match(consulta, /a\.activo AND ar\.nombre = 'Administrativo'/);
+        assert.match(consulta, /TO_CHAR\((?:u\.)?version_fila\) = \?/);
+        assert.match(consulta, /a\.activo = 1 AND ar\.nombre = 'Administrativo'/);
         assert.doesNotMatch(consulta, /DELETE|INSERT|SET nombre|SET id_grupo/i);
         if (recurso === 'alumnos') assert.match(consulta, /r\.nombre = 'Alumno'/);
         assert.deepEqual(parametros, [false, 5, '123', 1]);

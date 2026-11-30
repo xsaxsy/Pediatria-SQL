@@ -1,84 +1,99 @@
-import { obtenerSql } from "../config/database.js";
+import { enTransaccion, obtenerSql } from "../config/database.js";
 
 export async function esAdministradorActivo(id) {
-    const sql = obtenerSql();
-    const filas = await sql`SELECT u.id_usuario FROM usuario u JOIN rol r USING (id_rol)
-        WHERE u.id_usuario = ${id} AND u.activo AND r.nombre = 'Administrativo'`;
+    const filas = await obtenerSql()`SELECT u.id_usuario FROM usuario u JOIN rol r ON r.id_rol = u.id_rol
+        WHERE u.id_usuario = ${id} AND u.activo = 1 AND r.nombre = 'Administrativo'`;
     return filas.length === 1;
 }
 
-// Una baja conserva identificadores, relaciones e historial; solo cambia activo.
+export function guardarDocenteAdmin(actor, datos, hash, sql = obtenerSql()) {
+    return sql`INSERT INTO usuario (id_rol, nombre, correo, password_hash, activo)
+        SELECT r.id_rol, ${datos.nombre}, ${datos.correo}, ${hash}, ${datos.activo}
+        FROM rol r WHERE r.nombre = 'Docente'
+        AND EXISTS (SELECT 1 FROM usuario a JOIN rol ar ON ar.id_rol = a.id_rol
+            WHERE a.id_usuario = ${actor} AND a.activo = 1 AND ar.nombre = 'Administrativo')`;
+}
+
 export async function cambiarEstadoAdmin(actor, recurso, id, datos, sql = obtenerSql()) {
     if (recurso === "grupos") return sql`UPDATE grupo SET activo = ${datos.activo}
-        WHERE id_grupo = ${id} AND xmin::text = ${datos.version}
-        AND EXISTS (SELECT 1 FROM usuario a JOIN rol ar USING (id_rol)
-            WHERE a.id_usuario = ${actor} AND a.activo AND ar.nombre = 'Administrativo')
-        RETURNING id_grupo, activo`;
+        WHERE id_grupo = ${id} AND TO_CHAR(version_fila) = ${datos.version}
+        AND EXISTS (SELECT 1 FROM usuario a JOIN rol ar ON ar.id_rol = a.id_rol
+            WHERE a.id_usuario = ${actor} AND a.activo = 1 AND ar.nombre = 'Administrativo')`;
     if (recurso !== "alumnos") throw Object.assign(new Error("Apartado inválido."), { status: 400 });
     return sql`UPDATE usuario u SET activo = ${datos.activo}
-        WHERE u.id_usuario = ${id} AND u.xmin::text = ${datos.version}
+        WHERE u.id_usuario = ${id} AND TO_CHAR(u.version_fila) = ${datos.version}
         AND EXISTS (SELECT 1 FROM rol r WHERE r.id_rol = u.id_rol AND r.nombre = 'Alumno')
-        AND EXISTS (SELECT 1 FROM usuario a JOIN rol ar USING (id_rol)
-            WHERE a.id_usuario = ${actor} AND a.activo AND ar.nombre = 'Administrativo')
-        RETURNING u.id_usuario, u.activo`;
+        AND EXISTS (SELECT 1 FROM usuario a JOIN rol ar ON ar.id_rol = a.id_rol
+            WHERE a.id_usuario = ${actor} AND a.activo = 1 AND ar.nombre = 'Administrativo')`;
 }
 
 export async function listarGruposAdmin() {
-    const sql = obtenerSql();
-    return sql`SELECT g.id_grupo, g.nombre, g.periodo, g.activo, g.xmin::text AS version,
-        (SELECT count(*)::int FROM usuario u JOIN rol r USING (id_rol)
+    const filas = await obtenerSql()`SELECT g.id_grupo, g.nombre, g.periodo, g.activo, TO_CHAR(g.version_fila) AS version,
+        (SELECT COUNT(*) FROM usuario u JOIN rol r ON r.id_rol = u.id_rol
          WHERE u.id_grupo = g.id_grupo AND r.nombre = 'Alumno') AS alumnos
         FROM grupo g ORDER BY g.periodo DESC, g.nombre, g.id_grupo`;
+    return filas.map((fila) => ({ ...fila, activo: Boolean(fila.activo) }));
 }
 
 export async function listarAlumnosAdmin({ buscar, grupo, estado, pagina }) {
-    const sql = obtenerSql();
     const patron = `%${buscar.replace(/[\\%_]/g, "\\$&")}%`;
-    const registros = await sql`SELECT u.id_usuario, u.nombre, u.correo, u.activo, u.id_grupo,
-        u.xmin::text AS version, g.nombre AS grupo, g.periodo
-        FROM usuario u JOIN rol r USING (id_rol) LEFT JOIN grupo g USING (id_grupo)
-        WHERE r.nombre = 'Alumno' AND (${buscar} = '' OR u.nombre ILIKE ${patron} OR u.correo ILIKE ${patron})
-        AND (${grupo}::int IS NULL OR u.id_grupo = ${grupo})
-        AND (${estado}::boolean IS NULL OR u.activo = ${estado})
-        ORDER BY u.nombre, u.id_usuario LIMIT 20 OFFSET ${(pagina - 1) * 20}`;
-    const [conteo] = await sql`SELECT count(*)::int AS total FROM usuario u JOIN rol r USING (id_rol)
-        WHERE r.nombre = 'Alumno' AND (${buscar} = '' OR u.nombre ILIKE ${patron} OR u.correo ILIKE ${patron})
-        AND (${grupo}::int IS NULL OR u.id_grupo = ${grupo})
-        AND (${estado}::boolean IS NULL OR u.activo = ${estado})`;
-    return { registros, total: conteo.total, pagina };
+    const offset = (pagina - 1) * 20;
+    const filas = await obtenerSql()`
+        WITH filtrados AS (
+            SELECT u.id_usuario, u.nombre, u.correo, u.activo, u.id_grupo,
+                TO_CHAR(u.version_fila) AS version, g.nombre AS grupo, g.periodo,
+                ROW_NUMBER() OVER (ORDER BY u.nombre, u.id_usuario) AS posicion
+            FROM usuario u JOIN rol r ON r.id_rol = u.id_rol LEFT JOIN grupo g ON g.id_grupo = u.id_grupo
+            WHERE r.nombre = 'Alumno'
+                AND (${buscar} IS NULL OR LOWER(u.nombre) LIKE LOWER(${patron}) ESCAPE '\\'
+                    OR LOWER(u.correo) LIKE LOWER(${patron}) ESCAPE '\\')
+                AND (${grupo} IS NULL OR u.id_grupo = ${grupo})
+                AND (${estado} IS NULL OR u.activo = ${estado})
+        )
+        SELECT conteo.total, f.* FROM (SELECT COUNT(*) AS total FROM filtrados) conteo
+        LEFT JOIN filtrados f ON f.posicion > ${offset} AND f.posicion <= ${offset + 20}
+        ORDER BY f.posicion`;
+    return {
+        total: filas[0].total,
+        pagina,
+        registros: filas.filter((fila) => fila.id_usuario != null)
+            .map(({ total, posicion, activo, ...registro }) => ({ ...registro, activo: Boolean(activo) }))
+    };
 }
 
 export async function guardarGrupoAdmin(actor, id, datos) {
     const sql = obtenerSql();
     if (id === null) return sql`INSERT INTO grupo (nombre, periodo, activo)
-        SELECT ${datos.nombre}, ${datos.periodo}, ${datos.activo}
-        WHERE EXISTS (SELECT 1 FROM usuario u JOIN rol r USING (id_rol)
-            WHERE u.id_usuario = ${actor} AND u.activo AND r.nombre = 'Administrativo')
-        RETURNING id_grupo`;
+        SELECT ${datos.nombre}, ${datos.periodo}, ${datos.activo} FROM dual
+        WHERE EXISTS (SELECT 1 FROM usuario u JOIN rol r ON r.id_rol = u.id_rol
+            WHERE u.id_usuario = ${actor} AND u.activo = 1 AND r.nombre = 'Administrativo')`;
     return sql`UPDATE grupo SET nombre = ${datos.nombre}, periodo = ${datos.periodo}, activo = ${datos.activo}
-        WHERE id_grupo = ${id} AND xmin::text = ${datos.version}
-        AND EXISTS (SELECT 1 FROM usuario u JOIN rol r USING (id_rol)
-            WHERE u.id_usuario = ${actor} AND u.activo AND r.nombre = 'Administrativo') RETURNING id_grupo`;
+        WHERE id_grupo = ${id} AND TO_CHAR(version_fila) = ${datos.version}
+        AND EXISTS (SELECT 1 FROM usuario u JOIN rol r ON r.id_rol = u.id_rol
+            WHERE u.id_usuario = ${actor} AND u.activo = 1 AND r.nombre = 'Administrativo')`;
 }
 
 export async function guardarAlumnoAdmin(actor, id, datos, hash = null) {
-    const sql = obtenerSql();
-    // Bloquear el grupo durante la escritura para coordinar asignaciones y desactivaciones.
-    if (id === null) return sql`WITH grupo_valido AS (
-        SELECT id_grupo FROM grupo WHERE id_grupo = ${datos.id_grupo} AND activo FOR UPDATE
-    ) INSERT INTO usuario (id_rol, id_grupo, nombre, correo, password_hash, activo)
-        SELECT r.id_rol, ${datos.id_grupo}, ${datos.nombre}, ${datos.correo}, ${hash}, ${datos.activo}
-        FROM rol r WHERE r.nombre = 'Alumno'
-        AND (${datos.id_grupo}::int IS NULL OR EXISTS (SELECT 1 FROM grupo_valido))
-        AND EXISTS (SELECT 1 FROM usuario a JOIN rol ar USING (id_rol)
-            WHERE a.id_usuario = ${actor} AND a.activo AND ar.nombre = 'Administrativo') RETURNING id_usuario`;
-    return sql`WITH grupo_valido AS (
-        SELECT id_grupo FROM grupo WHERE id_grupo = ${datos.id_grupo} AND activo FOR UPDATE
-    ) UPDATE usuario u SET nombre = ${datos.nombre}, correo = ${datos.correo},
-        id_grupo = ${datos.id_grupo}, activo = ${datos.activo}
-        WHERE u.id_usuario = ${id} AND u.xmin::text = ${datos.version}
-        AND EXISTS (SELECT 1 FROM rol r WHERE r.id_rol = u.id_rol AND r.nombre = 'Alumno')
-        AND (${datos.id_grupo}::int IS NULL OR u.id_grupo = ${datos.id_grupo} OR EXISTS (SELECT 1 FROM grupo_valido))
-        AND EXISTS (SELECT 1 FROM usuario a JOIN rol ar USING (id_rol)
-            WHERE a.id_usuario = ${actor} AND a.activo AND ar.nombre = 'Administrativo') RETURNING id_usuario`;
+    return enTransaccion(async (sql) => {
+        let grupoValido = datos.id_grupo == null;
+        if (!grupoValido) {
+            const [grupo] = await sql`SELECT activo FROM grupo WHERE id_grupo = ${datos.id_grupo} FOR UPDATE`;
+            grupoValido = grupo?.activo === 1;
+        }
+        if (id === null) {
+            if (!grupoValido) return [];
+            return sql`INSERT INTO usuario (id_rol, id_grupo, nombre, correo, password_hash, activo)
+                SELECT r.id_rol, ${datos.id_grupo}, ${datos.nombre}, ${datos.correo}, ${hash}, ${datos.activo}
+                FROM rol r WHERE r.nombre = 'Alumno'
+                AND EXISTS (SELECT 1 FROM usuario a JOIN rol ar ON ar.id_rol = a.id_rol
+                    WHERE a.id_usuario = ${actor} AND a.activo = 1 AND ar.nombre = 'Administrativo')`;
+        }
+        return sql`UPDATE usuario u SET nombre = ${datos.nombre}, correo = ${datos.correo},
+            id_grupo = ${datos.id_grupo}, activo = ${datos.activo}
+            WHERE u.id_usuario = ${id} AND TO_CHAR(u.version_fila) = ${datos.version}
+            AND EXISTS (SELECT 1 FROM rol r WHERE r.id_rol = u.id_rol AND r.nombre = 'Alumno')
+            AND (${grupoValido} = 1 OR u.id_grupo = ${datos.id_grupo})
+            AND EXISTS (SELECT 1 FROM usuario a JOIN rol ar ON ar.id_rol = a.id_rol
+                WHERE a.id_usuario = ${actor} AND a.activo = 1 AND ar.nombre = 'Administrativo')`;
+    });
 }

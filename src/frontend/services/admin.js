@@ -221,11 +221,13 @@ function navegar() {
     const hash = window.location.hash;
     const enLista = ['#cuentas', '#grupos'].includes(hash);
     const ayuda = hash === '#ayuda';
+    const docentes = hash === '#docentes';
     recurso = hash === '#grupos' ? 'grupos' : 'alumnos';
     ++secuencia; cerrarEditor(); pagina = 1;
     panel.hidden = !enLista; document.querySelector('#admin-ayuda').hidden = !ayuda;
-    document.querySelectorAll('.welcome-card, main > .section-content:not(#admin-panel):not(#admin-ayuda)').forEach(e => { e.hidden = enLista || ayuda; });
-    const titulo = ayuda ? 'Ayuda y orientación' : enLista ? recurso === 'alumnos' ? 'Cuentas de alumnos' : 'Grupos' : 'Panel administrativo';
+    document.querySelector('#admin-docentes').hidden = !docentes;
+    document.querySelectorAll('.welcome-card, main > .section-content:not(#admin-panel):not(#admin-ayuda):not(#admin-docentes)').forEach(e => { e.hidden = enLista || ayuda || docentes; });
+    const titulo = ayuda ? 'Ayuda y orientación' : docentes ? 'Registrar docentes' : enLista ? recurso === 'alumnos' ? 'Cuentas de alumnos' : 'Grupos' : 'Panel administrativo';
     document.querySelector('.topbar h1').textContent = titulo; document.querySelector('#admin-title').textContent = titulo;
     document.querySelector('#admin-nuevo').textContent = recurso === 'alumnos' ? 'Registrar alumno' : 'Crear grupo';
     document.querySelector('#admin-description').textContent = recurso === 'alumnos'
@@ -233,11 +235,38 @@ function navegar() {
         : 'Organiza tus grupos por semestre y año. En Ver alumnos puedes consultar los integrantes de cada grupo.';
     filtros.hidden = recurso !== 'alumnos';
     document.querySelectorAll('.sidebar-nav a').forEach(a => {
-        const activo = a.getAttribute('href') === (enLista || ayuda ? hash : '/dashboard-admin');
+        const activo = a.getAttribute('href') === (enLista || ayuda || docentes ? hash : '/dashboard-admin');
         a.classList.toggle('active', activo); if (activo) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
     });
     if (enLista) cargar();
 }
+document.querySelector('#admin-docente-form').addEventListener('submit', async (evento) => {
+    evento.preventDefault();
+    const form = evento.currentTarget;
+    const botonGuardar = form.querySelector('button[type="submit"]');
+    if (botonGuardar.disabled) return;
+
+    const estado = document.querySelector('#admin-docente-mensaje');
+    const datos = Object.fromEntries(new FormData(form));
+    datos.activo = datos.activo === 'true';
+    botonGuardar.disabled = true;
+    estado.classList.remove('admin-error');
+    estado.textContent = 'Registrando…';
+    try {
+        const resultado = await peticion({ recurso: 'docentes' }, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(datos)
+        });
+        form.reset();
+        estado.textContent = resultado.message;
+    } catch (error) {
+        estado.classList.add('admin-error');
+        estado.textContent = error.message;
+    } finally {
+        botonGuardar.disabled = false;
+    }
+});
 formulario.addEventListener('submit', async e => {
     e.preventDefault(); if (guardando) return;
     const recursoGuardado = recurso;

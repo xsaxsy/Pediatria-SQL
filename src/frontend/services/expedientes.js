@@ -80,6 +80,77 @@
         return elemento;
     }
 
+    function organizarRespuestas(respuestas) {
+        const secciones = typeof seccionesValoracion === "undefined" ? [] : seccionesValoracion;
+        const grupos = typeof gruposFormatoFisico === "undefined" ? [] : gruposFormatoFisico;
+        const etiquetas = typeof etiquetasDetalles === "undefined" ? {} : etiquetasDetalles;
+        const clavesDetalle = new Map(Object.entries(etiquetas).map(([clave, etiqueta]) => [etiqueta, clave]));
+        const asociados = {
+            numeroExterior: "domicilio", numeroInterior: "domicilio", municipioDomicilio: "domicilio",
+            estadoDomicilio: "domicilio", codigoPostal: "domicilio", paisDomicilio: "domicilio",
+            tipoAyudaMarcha: "hitosPrimeraFila", nivelEscolar: "actividadEscolar",
+            horasDeporte: "deporte", apoyoAuditivo: "audicion", usaLentes: "vision", horasLentes: "vision",
+            tipoPerdida: "perdidas", cuandoPerdida: "perdidas", perdidaImportante: "perdidas",
+            respuestaDuelo: "perdidas", peligro: "peligrosAmbientales",
+            enfermedadCronicaDetalle: "saludCronica", riesgosEnfermedad: "saludCronica"
+        };
+        const nombreCampo = {
+            estado_0: "Estado de datos de esta sección", estado_1: "Estado de datos de esta sección",
+            observaciones_0: "Observaciones de la sección", observaciones_1: "Observaciones de la sección",
+            numeroExterior: "Número exterior", numeroInterior: "Número interior", municipioDomicilio: "Municipio o alcaldía",
+            estadoDomicilio: "Estado", codigoPostal: "Código postal", paisDomicilio: "País",
+            banioFrecuencia: "Frecuencia de baño", aseoBucalFrecuencia: "Frecuencia de aseo bucal",
+            aseoManosFrecuencia: "Frecuencia de aseo de manos", cambioRopaFrecuencia: "Frecuencia de cambio de ropa"
+        };
+        const mapa = new Map();
+        for (const respuesta of respuestas) {
+            const { seccion, pregunta } = respuesta;
+            const indice = secciones.findIndex((item) => item.titulo === seccion);
+            const gruposSeccion = grupos[indice] ?? [];
+            const campo = secciones[indice]?.campos.find(([, etiqueta]) =>
+                pregunta === etiqueta || pregunta.startsWith(`${etiqueta} ·`));
+            const claveAnterior = typeof etiquetasOriginalesValoracion === "undefined"
+                ? undefined : etiquetasOriginalesValoracion[indice]?.get(pregunta);
+            const clave = clavesDetalle.get(pregunta) ?? campo?.[0] ?? claveAnterior ?? pregunta;
+            const nombreDetalle = clave.startsWith("Respuesta al duelo ·") ? "respuestaDuelo" : clave;
+            const base = asociados[nombreDetalle] ?? Object.keys(asociados).find((id) =>
+                nombreDetalle.startsWith(`${id}_`) || (id === "respuestaDuelo" && nombreDetalle.startsWith(id)));
+            const claveCampo = asociados[base] ?? base ?? nombreDetalle;
+            const grupo = gruposSeccion.find((item) => item.campos.some((id) =>
+                claveCampo === id || claveCampo.startsWith(`${id}_`) ||
+                (claveCampo.startsWith(id) && /^[A-Z]/.test(claveCampo.slice(id.length)))));
+            const rangoCampo = grupo?.campos.findIndex((id) => claveCampo.startsWith(id)) ?? -1;
+            const metadatos = /^(estado|observaciones)_\d+$/.test(pregunta);
+            const tituloGrupo = grupo?.titulo ?? (metadatos ? "Estado y observaciones" : indice >= 0 ? "Otros datos de la sección" : "");
+            const tituloCampo = nombreCampo[pregunta] ?? etiquetas[pregunta] ??
+                secciones[indice]?.campos.find(([id]) => id === pregunta)?.[1] ?? pregunta;
+            const ordenSeccion = seccion === "Datos del paciente y valoración" ? -1
+                : indice >= 0 ? indice : seccion === "Observaciones finales del evaluador" ? Infinity : secciones.length;
+            if (!mapa.has(seccion)) mapa.set(seccion, { titulo: seccion, orden: ordenSeccion, grupos: new Map() });
+            const seccionActual = mapa.get(seccion);
+            if (!seccionActual.grupos.has(tituloGrupo)) {
+                seccionActual.grupos.set(tituloGrupo, {
+                    titulo: tituloGrupo,
+                    orden: grupo ? gruposSeccion.indexOf(grupo) : gruposSeccion.length + Number(metadatos),
+                    preguntas: new Map()
+                });
+            }
+            const preguntas = seccionActual.grupos.get(tituloGrupo).preguntas;
+            const id = respuesta.id_pregunta ?? pregunta;
+            if (!preguntas.has(id)) preguntas.set(id, { titulo: tituloCampo, orden: rangoCampo < 0 ? Infinity : rangoCampo, valores: [] });
+            if (respuesta.valor != null && respuesta.valor !== "") {
+                const tipoBristol = typeof listasValoracion !== "undefined" && claveCampo === "evacuacionCaracteristicas"
+                    ? listasValoracion.bristol[Number(respuesta.valor) - 1] : null;
+                preguntas.get(id).valores.push(tipoBristol ?? respuesta.valor);
+            }
+        }
+        const porOrden = (coleccion) => [...coleccion.values()].sort((a, b) => a.orden - b.orden);
+        return porOrden(mapa).map((seccion) => ({
+            ...seccion,
+            grupos: porOrden(seccion.grupos).map((grupo) => ({ ...grupo, preguntas: porOrden(grupo.preguntas) }))
+        }));
+    }
+
     async function pedir(params, signal, method = "GET", body) {
         const res = await fetch(`/api/expedientes?${params}`, {
             credentials: "same-origin", cache: "no-store", signal, method,
@@ -241,7 +312,7 @@
             detalle.append(cerrar);
             const generales = document.createElement("details");
             generales.className = "detail-card detail-answers";
-            generales.append(nodo("summary", "Datos generales"));
+            generales.append(nodo("summary", "Datos del paciente y valoración"));
             const datosGenerales = document.createElement("dl");
             datosGenerales.className = "detail-grid";
             const agregarDato = (lista, etiqueta, valor) => {
@@ -260,8 +331,6 @@
             agregarDato(datosGenerales, "Domicilio", exp.domicilio);
             if (esDocente) agregarDato(datosGenerales, "Alumno responsable", `${exp.alumno} · ${exp.correo_alumno}`);
             generales.append(datosGenerales);
-            detalle.append(generales);
-            detalle.append(evaluacion(exp));
             const tutoresSeccion = document.createElement("details");
             tutoresSeccion.className = "detail-card detail-answers";
             tutoresSeccion.append(nodo("summary", "Datos del tutor o informante"));
@@ -272,40 +341,34 @@
             }
             if (!exp.tutores.length) tutores.append(nodo("li", "Sin tutores registrados."));
             tutoresSeccion.append(tutores);
-            detalle.append(tutoresSeccion);
-            const bloques = new Map();
-            const grupos = typeof gruposFormatoFisico !== "undefined" ? gruposFormatoFisico : [];
-            const definiciones = typeof seccionesValoracion !== "undefined" ? seccionesValoracion : [];
-            function grupoRespuesta(respuesta) {
-                const indice = definiciones.findIndex((item) => item.titulo === respuesta.seccion);
-                if (indice < 0) return "";
-                const campo = definiciones[indice].campos.find(([clave, etiqueta]) =>
-                    respuesta.pregunta === clave || respuesta.pregunta === etiqueta || respuesta.pregunta.startsWith(`${etiqueta} ·`));
-                if (!campo) return "Otros datos de la sección";
-                return grupos[indice]?.find((grupo) => grupo.campos.includes(campo[0]))?.titulo || "Otros datos de la sección";
-            }
-            for (const respuesta of exp.respuestas) {
-                if (!bloques.has(respuesta.seccion)) {
-                    const bloque = document.createElement("details");
-                    bloque.className = "detail-card detail-answers valuation-group";
-                    bloque.append(nodo("summary", respuesta.seccion));
-                    bloques.set(respuesta.seccion, { bloque, grupos: new Map() });
-                    detalle.append(bloque);
+            detalle.append(tutoresSeccion, generales, evaluacion(exp));
+            for (const seccion of organizarRespuestas(exp.respuestas)) {
+                if (seccion.titulo === "Datos del paciente y valoración") {
+                    for (const { preguntas } of seccion.grupos) {
+                        for (const { titulo, valores } of preguntas) {
+                            if (!["Nombre del paciente", "Fecha de nacimiento", "Sexo"].includes(titulo)) {
+                                agregarDato(datosGenerales, titulo, valores.join("\n") || "Sin respuesta");
+                            }
+                        }
+                    }
+                    continue;
                 }
-                const contenedor = bloques.get(respuesta.seccion);
-                const grupo = grupoRespuesta(respuesta);
-                if (!contenedor.grupos.has(grupo)) {
+                const bloque = document.createElement("details");
+                bloque.className = "detail-card detail-answers valuation-group";
+                bloque.append(nodo("summary", seccion.titulo));
+                for (const grupo of seccion.grupos) {
                     const subseccion = document.createElement("div");
                     subseccion.className = "detail-subsection";
-                    if (grupo) subseccion.append(nodo("h4", grupo));
+                    if (grupo.titulo) subseccion.append(nodo("h4", grupo.titulo));
                     const lista = document.createElement("dl");
                     lista.className = "detail-grid";
+                    for (const pregunta of grupo.preguntas) {
+                        agregarDato(lista, pregunta.titulo, pregunta.valores.length ? pregunta.valores.join("\n") : "Sin respuesta");
+                    }
                     subseccion.append(lista);
-                    contenedor.bloque.append(subseccion);
-                    contenedor.grupos.set(grupo, lista);
+                    bloque.append(subseccion);
                 }
-                const etiquetasAnteriores = { estado_0: "Estado de la sección", estado_1: "Estado de la sección", paisDomicilio: "País de domicilio" };
-                agregarDato(contenedor.grupos.get(grupo), etiquetasAnteriores[respuesta.pregunta] || respuesta.pregunta, respuesta.valor ?? "Sin respuesta");
+                detalle.append(bloque);
             }
             if (!exp.respuestas.length) detalle.append(nodo("p", "Sin respuestas registradas."));
             const editarBoton = nodo("button", "Editar valoración");
@@ -318,7 +381,11 @@
             eliminarBoton.addEventListener("click", () => confirmarEliminacion(exp, eliminarBoton));
             const acciones = document.createElement("div");
             acciones.className = "detail-actions";
-            acciones.append(editarBoton, eliminarBoton);
+            const exportar = nodo("a", "Descargar detalle en Excel");
+            exportar.className = "valuation-back";
+            exportar.href = `/api/reportes?id=${encodeURIComponent(exp.id_valoracion ?? id)}`;
+            exportar.setAttribute("download", "");
+            acciones.append(editarBoton, eliminarBoton, exportar);
             detalle.append(acciones);
             detalle.focus();
             if (accion === "eliminar") confirmarEliminacion(exp, eliminarBoton);

@@ -78,6 +78,9 @@ const seccionesValoracion = [
     ]}
 ];
 
+const etiquetasOriginalesValoracion = seccionesValoracion.map(({ campos }) =>
+    new Map(campos.map(([clave, etiqueta]) => [etiqueta, clave])));
+
 for (const seccion of seccionesValoracion) {
     seccion.campos = seccion.campos.map((campo) => {
         const [clave, etiqueta, tipo, opciones] = campo;
@@ -149,6 +152,49 @@ const gruposFormatoFisico = [
         { titulo: "C) Desviaciones de la salud", campos: ["desviacionSalud"] }
     ]
 ];
+
+const etiquetasDetalles = {
+    peligro_convive_con_adictosDetalle: "Convive con adictos: parentesco",
+    peligro_convive_con_adictosOtro: "Convive con adictos: especificación de otros",
+    tipoAyudaMarcha: "Desarrollo psicomotor: especificación de ayuda",
+    banioFrecuenciaVeces: "Número de veces de baño por periodo",
+    aseoBucalFrecuenciaVeces: "Número de veces de aseo bucal por periodo",
+    aseoManosFrecuenciaVeces: "Número de veces de aseo de manos por periodo",
+    cambioRopaFrecuenciaVeces: "Número de veces de cambio de ropa por periodo",
+    alimentacionLactante_tomas24Horas: "Tomas en 24 horas",
+    alimentacionLactante_edadInicio: "Ablactación: edad de inicio",
+    alimentacionLactante_alimentos: "Ablactación: alimentos que consume",
+    alimentacionLactante_formula: "Alimentación de 0 a 12 meses: fórmula",
+    alimentacionLactante_ablactacion: "Alimentación de 0 a 12 meses: ablactación",
+    cianosisDetalle: "Especificación de cianosis",
+    desencadenantesRespiratoriosDetalle: "Factores desencadenantes de alteraciones respiratorias",
+    otrosLiquidosBebida: "¿Cuál bebida consume?",
+    otrosLiquidosCantidad: "Cantidad consumida en 24 horas",
+    enfermedadCronicaDetalle: "Enfermedad crónica",
+    riesgosEnfermedad: "Conocimiento de riesgos de la enfermedad",
+    respuestaDueloTexto: "Respuesta al duelo",
+    cambiosVidaResidencia: "Cambio de residencia",
+    cambiosVidaCasa: "Cambio en la casa",
+    cambiosVidaEscuela: "Cambio de escuela",
+    cambiosVidaFamilia: "Cambio en la familia",
+    cambiosVidaIngresos: "Cambio en los ingresos",
+    oxigenoterapiaDetalle: "Especificación de oxigenoterapia",
+    padecimientosAlimentosDetalle: "Especificación de padecimiento relacionado con alimentos",
+    medicamentosEvacuarDetalle: "Medicamento utilizado para ayudar a evacuar",
+    siestasDetalle: "No. de horas",
+    controlPrenatalDetalle: "Número de controles prenatales",
+    nivelEscolar: "Nivel escolar",
+    apoyosDormirDetalle: "Apoyo que utiliza para dormir",
+    despiertaNocheDetalle: "Motivo por el que despierta por la noche",
+    deporteDetalle: "Deporte o actividad artística que realiza",
+    horasDeporte: "Horas de deporte o actividad artística",
+    apoyoAuditivo: "Apoyo que utiliza para escuchar",
+    visionDetalle: "Especificación del problema visual",
+    usaLentes: "Uso de lentes",
+    horasLentes: "Horas de uso de lentes al día",
+    grupoAyudaDetalle: "Grupo de ayuda al que acude",
+    respuestaDueloDetalle: "Especificación de otra respuesta al duelo"
+};
 
 function sincronizarAlimentacionLactante(destino) {
     const grupo = destino.querySelector('[data-field-key="alimentacionLactante"]');
@@ -567,48 +613,6 @@ document.querySelector("#valuation-form")?.addEventListener("submit", async (eve
     respuestasPorSeccion["Datos del paciente y valoración"] = {};
     const etiquetas = {};
     const tiposRespuesta = {};
-    const etiquetasDetalles = {
-        peligro_convive_con_adictosDetalle: "Convive con adictos: parentesco",
-        peligro_convive_con_adictosOtro: "Convive con adictos: especificación de otros",
-        tipoAyudaMarcha: "Desarrollo psicomotor: especificación de ayuda",
-        banioFrecuenciaVeces: "Número de veces de baño por periodo",
-        aseoBucalFrecuenciaVeces: "Número de veces de aseo bucal por periodo",
-        aseoManosFrecuenciaVeces: "Número de veces de aseo de manos por periodo",
-        cambioRopaFrecuenciaVeces: "Número de veces de cambio de ropa por periodo",
-        alimentacionLactante_tomas24Horas: "Tomas en 24 horas",
-        alimentacionLactante_edadInicio: "Ablactación: edad de inicio",
-        alimentacionLactante_alimentos: "Ablactación: alimentos que consume",
-        alimentacionLactante_formula: "Alimentación de 0 a 12 meses: fórmula",
-        alimentacionLactante_ablactacion: "Alimentación de 0 a 12 meses: ablactación",
-        cianosisDetalle: "Especificación de cianosis",
-        desencadenantesRespiratoriosDetalle: "Factores desencadenantes de alteraciones respiratorias",
-        otrosLiquidosBebida: "¿Cuál bebida consume?",
-        otrosLiquidosCantidad: "Cantidad consumida en 24 horas",
-        enfermedadCronicaDetalle: "Enfermedad crónica",
-        riesgosEnfermedad: "Conocimiento de riesgos de la enfermedad",
-        respuestaDueloTexto: "Respuesta al duelo",
-        cambiosVidaResidencia: "Cambio de residencia",
-        cambiosVidaCasa: "Cambio en la casa",
-        cambiosVidaEscuela: "Cambio de escuela",
-        cambiosVidaFamilia: "Cambio en la familia",
-        cambiosVidaIngresos: "Cambio en los ingresos",
-        oxigenoterapiaDetalle: "Especificación de oxigenoterapia",
-        padecimientosAlimentosDetalle: "Especificación de padecimiento relacionado con alimentos",
-        medicamentosEvacuarDetalle: "Medicamento utilizado para ayudar a evacuar",
-        siestasDetalle: "No. de horas",
-        controlPrenatalDetalle: "Número de controles prenatales",
-        nivelEscolar: "Nivel escolar",
-        apoyosDormirDetalle: "Apoyo que utiliza para dormir",
-        despiertaNocheDetalle: "Motivo por el que despierta por la noche",
-        deporteDetalle: "Deporte o actividad artística que realiza",
-        horasDeporte: "Horas de deporte o actividad artística",
-        apoyoAuditivo: "Apoyo que utiliza para escuchar",
-        visionDetalle: "Especificación del problema visual",
-        usaLentes: "Uso de lentes",
-        horasLentes: "Horas de uso de lentes al día",
-        grupoAyudaDetalle: "Grupo de ayuda al que acude",
-        respuestaDueloDetalle: "Especificación de otra respuesta al duelo"
-    };
     for (const [clave, valor] of Object.entries(datos)) {
         if (clave === "observacionesFinales") {
             respuestasPorSeccion["Observaciones finales del evaluador"] = { [clave]: valor };

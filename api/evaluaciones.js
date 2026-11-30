@@ -32,14 +32,13 @@ return async function handler(req, res) {
         const sql = conectar();
         const filas = await sql`
             UPDATE valoracion v SET calificacion = ${calificacion}, observaciones_supervisor = ${comentario.trim()}, validado_por = ${actor.id}
-            WHERE v.id_valoracion = ${id} AND v.xmin::TEXT = ${version}
+            WHERE v.id_valoracion = ${id} AND TO_CHAR(v.version_fila) = ${version}
               AND EXISTS (SELECT 1 FROM usuario u JOIN rol r ON r.id_rol = u.id_rol
-                  WHERE u.id_usuario = ${actor.id} AND u.activo = TRUE AND r.nombre = 'Docente')
-            RETURNING v.id_valoracion`;
+                  WHERE u.id_usuario = ${actor.id} AND u.activo = 1 AND r.nombre = 'Docente')`;
         if (!filas.length) return res.status(409).json({ success: false, message: "La valoración cambió o no está disponible. Recarga el detalle." });
         return res.status(200).json({ success: true, message: "Evaluación guardada." });
     } catch (error) {
-        if (error.code === "42703") return res.status(503).json({ success: false, message: "Falta aplicar la migración 007 de calificaciones en la base de datos." });
+        if (error.errorNum === 904) return res.status(503).json({ success: false, message: "Falta activar el backend en el esquema Oracle." });
         const status = [400, 401, 403].includes(error.status) ? error.status : 500;
         return res.status(status).json({ success: false, message: status === 500 ? "No se pudo guardar la evaluación." : error.message });
     }
