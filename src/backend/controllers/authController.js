@@ -36,10 +36,13 @@ export async function login(req, res) {
         }
 
         const token = await crearSesion(usuario);
+        const solicitudHttps = req.socket?.encrypted === true
+            || req.headers?.["x-forwarded-proto"]?.split(",")[0].trim().toLowerCase() === "https";
+        const atributoSecure = solicitudHttps ? "; Secure" : "";
 
         res.setHeader(
             "Set-Cookie",
-            `session=${token}; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=7200`
+            `session=${token}; HttpOnly${atributoSecure}; SameSite=Lax; Path=/; Max-Age=7200`
         );
 
         return res.status(200).json({

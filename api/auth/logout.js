@@ -8,9 +8,13 @@ export default async function handler(req, res) {
         });
     }
 
+    const solicitudHttps = req.socket?.encrypted === true
+        || req.headers?.["x-forwarded-proto"]?.split(",")[0].trim().toLowerCase() === "https";
+    const atributoSecure = solicitudHttps ? "; Secure" : "";
+
     res.setHeader(
         "Set-Cookie",
-        "session=; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=0"
+        `session=; HttpOnly${atributoSecure}; SameSite=Lax; Path=/; Max-Age=0`
     );
 
     return res.status(200).json({

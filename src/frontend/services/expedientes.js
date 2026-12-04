@@ -80,6 +80,56 @@
         return elemento;
     }
 
+    function renderizarSemaforo(contenedor, semaforo) {
+        const tarjeta = document.createElement("section");
+        tarjeta.className = `detail-card semaphore-card semaphore-${semaforo.nivel}`;
+        tarjeta.append(nodo("h4", "Semáforo pediátrico"));
+        const nivel = document.createElement("p");
+        nivel.className = "semaphore-level";
+        nivel.append(nodo("span", `Nivel: ${semaforo.etiquetaNivel ?? semaforo.nivel ?? "Sin dato"}`));
+        nivel.append(nodo("span", `Total de alertas: ${semaforo.totalAlertas ?? 0}`));
+        tarjeta.append(nivel);
+        if (semaforo.resumen) tarjeta.append(nodo("p", semaforo.resumen));
+
+        for (const [titulo, elementos, campoTexto] of [
+            ["Alertas", semaforo.alertas, "explicacion"],
+            ["Datos pendientes", semaforo.datosPendientes, "explicacion"],
+            ["Conflictos de datos", semaforo.conflictosDatos, "explicacion"],
+            ["Problemas de configuración", semaforo.problemasConfiguracion, "razon"]
+        ]) {
+            if (!Array.isArray(elementos) || elementos.length === 0) continue;
+            tarjeta.append(nodo("h5", titulo));
+            const lista = document.createElement("ul");
+            for (const item of elementos) {
+                const li = document.createElement("li");
+                li.append(nodo("strong", item.titulo ?? item.pregunta ?? item.campo ?? titulo));
+                if (item[campoTexto]) li.append(nodo("span", ` · ${item[campoTexto]}`));
+                if (item.recomendacion) li.append(nodo("p", item.recomendacion));
+                lista.append(li);
+            }
+            tarjeta.append(lista);
+        }
+        tarjeta.append(nodo("p", semaforo.nota || "Este semáforo es orientativo y no constituye un diagnóstico médico."));
+        contenedor.replaceChildren(tarjeta);
+    }
+
+    async function cargarSemaforo(id, signal, contenedor) {
+        try {
+            const res = await fetch(`/api/valoraciones/semaforo?idValoracion=${encodeURIComponent(id)}`, {
+                credentials: "same-origin", cache: "no-store", signal
+            });
+            const datos = await res.json();
+            if (!res.ok || !datos.success || !datos.semaforo) {
+                throw new Error(datos.message || "No se pudo consultar el semáforo.");
+            }
+            if (!signal.aborted && contenedor.isConnected !== false) renderizarSemaforo(contenedor, datos.semaforo);
+        } catch (error) {
+            if (error.name === "AbortError" || signal.aborted || contenedor.isConnected === false) return;
+            contenedor.replaceChildren(nodo("p", `No se pudo cargar el semáforo: ${error.message}`));
+            contenedor.classList.add("semaphore-error");
+        }
+    }
+
     function organizarRespuestas(respuestas) {
         const secciones = typeof seccionesValoracion === "undefined" ? [] : seccionesValoracion;
         const grupos = typeof gruposFormatoFisico === "undefined" ? [] : gruposFormatoFisico;
@@ -342,6 +392,14 @@
             if (!exp.tutores.length) tutores.append(nodo("li", "Sin tutores registrados."));
             tutoresSeccion.append(tutores);
             detalle.append(tutoresSeccion, generales, evaluacion(exp));
+            let tarjetaSemaforo;
+            if (!esDocente) {
+                tarjetaSemaforo = document.createElement("section");
+                tarjetaSemaforo.className = "detail-card semaphore-card semaphore-loading";
+                tarjetaSemaforo.setAttribute("aria-live", "polite");
+                tarjetaSemaforo.append(nodo("p", "Cargando semáforo pediátrico…"));
+                detalle.append(tarjetaSemaforo);
+            }
             for (const seccion of organizarRespuestas(exp.respuestas)) {
                 if (seccion.titulo === "Datos del paciente y valoración") {
                     for (const { preguntas } of seccion.grupos) {
@@ -388,6 +446,7 @@
             acciones.append(editarBoton, eliminarBoton, exportar);
             detalle.append(acciones);
             detalle.focus();
+            if (tarjetaSemaforo) void cargarSemaforo(id, actual.signal, tarjetaSemaforo);
             if (accion === "eliminar") confirmarEliminacion(exp, eliminarBoton);
         } catch (error) {
             if (error.name !== "AbortError") detalle.replaceChildren(nodo("p", error.message));

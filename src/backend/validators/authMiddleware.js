@@ -33,9 +33,13 @@ export async function verificarAutenticacion(req, res, { verificarToken = verifi
     const cuenta = idValido ? await consultarCuenta(Number(sesion.id_usuario)) : null;
 
     if (!sesion || !cuenta || cuenta.rol !== sesion.rol) {
+        const solicitudHttps = req.socket?.encrypted === true
+            || req.headers?.["x-forwarded-proto"]?.split(",")[0].trim().toLowerCase() === "https";
+        const atributoSecure = solicitudHttps ? "; Secure" : "";
+
         res.setHeader(
             "Set-Cookie",
-            "session=; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=0"
+            `session=; HttpOnly${atributoSecure}; SameSite=Lax; Path=/; Max-Age=0`
         );
 
         res.status(401).json({

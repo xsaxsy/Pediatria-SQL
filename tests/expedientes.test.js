@@ -441,8 +441,20 @@ test("pantalla consulta resultados, pagina y carga detalle sin interpretar HTML 
         URLSearchParams, AbortController,
         document: { querySelector: (id) => ids[id], createElement: () => new Nodo() },
         window: { location: { hash: "#expedientes" }, addEventListener() {} },
-        async fetch(url) {
+        async fetch(url, options) {
             requests.push(url);
+            if (url.includes("/api/valoraciones/semaforo?")) {
+                requests.push(options);
+                return { ok: true, status: 200, async json() {
+                    return { success: true, semaforo: {
+                        nivel: "amarillo", etiquetaNivel: "Amarillo", totalAlertas: 1,
+                        resumen: "Se identificó una situación que requiere seguimiento.",
+                        alertas: [{ titulo: "Registro de caries dental", explicacion: "Respuesta afirmativa." }],
+                        datosPendientes: [{ titulo: "Escala de Bristol sin dato", explicacion: "Sin dato registrado." }],
+                        conflictosDatos: [], problemasConfiguracion: [], nota: "Semáforo orientativo; no constituye diagnóstico médico."
+                    } };
+                } };
+            }
             const detalle = url.includes("id=12");
             return { ok: true, status: 200, async json() {
                 return detalle ? { success: true, expediente: {
@@ -478,6 +490,13 @@ test("pantalla consulta resultados, pagina y carga detalle sin interpretar HTML 
     await terminar();
     assert.equal(ids["#expediente-detalle"].hidden, false);
     assert.equal(ids["#expediente-detalle"].children[0].textContent, `${nombre} · PRUEBA`);
+    const tarjetaSemaforo = ids["#expediente-detalle"].children.find((item) => item.className?.includes("semaphore-card"));
+    assert.ok(tarjetaSemaforo);
+    const nivelSemaforo = tarjetaSemaforo.children[0].children.find((item) => item.className === "semaphore-level");
+    assert.deepEqual(nivelSemaforo.children.map((item) => item.textContent), ["Nivel: Amarillo", "Total de alertas: 1"]);
+    assert.ok(requests.includes("/api/valoraciones/semaforo?idValoracion=12"));
+    const opcionesSemaforo = requests.find((item) => item?.credentials === "same-origin");
+    assert.equal(opcionesSemaforo.cache, "no-store");
     const bloques = ids["#expediente-detalle"].children.filter((item) => item.className?.includes("valuation-group"));
     assert.deepEqual(bloques.map((item) => item.children[0].textContent), [
         "I. Factores condicionantes básicos", "II. Requisitos de autocuidado", "Prueba"
